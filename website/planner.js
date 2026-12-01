@@ -24,9 +24,9 @@
   const slotInput = select('#place-slot');
   const camera = select('#shooting');
   const cameraViewer = select('#shoot-viewer');
-  let currentPlace, opener;
+  let currentPlace, opener, zoomCamera = false;
   let placePhotoIndex = 0;
-  let cameraKey, cameraPhotos = [], cameraIndex = 0;
+  let cameraKey, cameraPhotos = [], cameraIndex = 0, cameraMode = 'portrait', cameraSwipe = false;
   let area = 'all', rank = 'morning', catalogFilter = 'all';
   const cityView = [29.558, 106.542];
   const previewZoom = 16;
@@ -71,7 +71,7 @@
     const summary = select('#stay-choice');
     summary.replaceChildren();
     if (hotel?.kind !== 'hotel') {
-      summary.append(element('p', '', '还没选住宿。先比较观音桥、南坪、冉家坝周边的6家新增候选。'));
+      summary.append(element('strong', '', '住观音桥步行街汉庭酒店附近'), element('p', 'note', '12月5—7日两晚。已确认片区；实际住处名称和入口尚未提供，汉庭仅作附近地标。以下候选不代表实际预订。'));
       return;
     }
     summary.append(element('strong', '', hotel.name), element('p', 'note',
@@ -157,6 +157,7 @@
   }
 
   function changePlacePhoto(delta) {
+    if (zoomCamera) return;
     if (!currentPlace?.photos.length) return;
     placePhotoIndex = (placePhotoIndex + delta + currentPlace.photos.length) % currentPlace.photos.length;
     showPlacePhoto();
@@ -189,10 +190,16 @@
       return;
     }
     const detail = place.shooting;
-    const nextKey = `${plan.day}/${place.id}`;
+    const nextKey = `${plan.day}/${place.id}/${cameraMode}`;
     if (cameraKey !== nextKey) cameraIndex = 0;
     cameraKey = nextKey;
-    cameraPhotos = detail?.photos || [];
+    cameraPhotos = (detail?.photos || []).filter(photo => photo.genre ? photo.genre === cameraMode : cameraMode === 'scenery');
+    document.querySelectorAll('[data-shoot-mode]').forEach(node => node.setAttribute('aria-pressed', String(node.dataset.shootMode === cameraMode)));
+    select('#shoot-method').textContent = (cameraMode === 'portrait' ? detail?.portraitTip : detail?.sceneryTip) ||
+      (cameraMode === 'portrait' ? '暂无此地点专门的人像方案。先确认同地点开放的拍摄空间，再选择1×环境人像或2×半身。' : '先在开放空间找清晰主体，手机保持水平，避免站到车道或栏杆外。');
+    const noSample = select('#shoot-no-sample');
+    noSample.hidden = cameraPhotos.length > 0;
+    noSample.textContent = cameraMode === 'portrait' ? '这处还没有可靠的同地点高赞人像样片，先按上面的现场方案拍；切到景点拍摄可看已核实的环境参考。' : '暂缺这处可靠的同地点景点样片，保留拍摄方案，不展示其他地点照片。';
     select('#shoot-title').textContent = place.name;
     select('#shoot-date').textContent = byDay.get(plan.day).label + ' · 当前位置';
     select('#shoot-address').textContent = detail?.address ||
@@ -398,37 +405,45 @@
     drawMarkers(instance);
   }
 
+  function isSight(place) {
+    return place && (place.kind === 'sight' || place.kind === 'experience' || (place.coords && place.area !== 'food' && place.kind !== 'hotel'));
+  }
+  function adoptDay(day) {
+    const wanted = new Set(day.defaults);
+    const items = plan.days[day.id] ||= {};
+    const at = Date.now();
+    for (const [id,item] of Object.entries(items)) {
+      if (isSight(byId.get(id)) && item.active && !wanted.has(id)) {
+        item.active = false;
+        plan.history.unshift({day:day.id,id,active:false,slot:item.slot,at});
+      }
+    }
+    for (const id of wanted) {
+      const slot = day.defaultSlots?.[id] || byId.get(id).slot;
+      items[id] = {slot,active:true};
+      plan.history.unshift({day:day.id,id,active:true,slot,at});
+    }
+    if (plan.position[day.id] && !items[plan.position[day.id]]?.active) delete plan.position[day.id];
+    plan.history = plan.history.slice(0,30);
+  }
+  function dayMatches(day) {
+    const activeSights = entries(day.id).filter(([id,item]) => item.active && isSight(byId.get(id)));
+    const suggestedSights = day.defaults.filter(id => isSight(byId.get(id)));
+    return activeSights.length === suggestedSights.length && day.defaults.every(id =>
+      plan.days[day.id]?.[id]?.active && plan.days[day.id][id].slot === (day.defaultSlots?.[id] || byId.get(id).slot));
+  }
   function renderRouteGuide(day) {
     const host = select('#day-route-guide');
     if (!host) return;
     host.replaceChildren();
     if (!day.timeline?.length) return;
-    const intro = element('p', 'note', '这是更新后的路线建议。你已保存的勾选不会自动改动；采用时只替换这天的景点，餐饮与住宿候选保留。');
+    const intro = element('p', 'note', '12月1日确定路线。分段时间为建议；采用时更新当天景点并加入指定午餐，保留额外餐饮和住宿候选。');
     const apply = button('采用这天建议', () => {
-      const wanted = new Set(day.defaults);
-      const items = plan.days[day.id] ||= {};
-      const at = Date.now();
-      for (const [id, item] of Object.entries(items)) {
-        const place = byId.get(id);
-        if (place && (place.kind === 'sight' || place.kind === 'experience' || (place.coords && place.area !== 'food' && place.kind !== 'hotel')) && item.active && !wanted.has(id)) {
-          item.active = false;
-          plan.history.unshift({day:day.id,id,active:false,slot:item.slot,at});
-        }
-      }
-      for (const id of wanted) {
-        const slot = day.defaultSlots?.[id] || byId.get(id).slot;
-        items[id] = {slot,active:true};
-        plan.history.unshift({day:day.id,id,active:true,slot,at});
-      }
-      if (plan.position[day.id] && !items[plan.position[day.id]]?.active) delete plan.position[day.id];
-      plan.history = plan.history.slice(0,30);
+      adoptDay(day);
       persist(); renderDay();
       select('#day-title').focus({preventScroll:true});
     }, 'plan-button');
-    const plannedSights = entries(day.id).filter(([id,item]) => item.active &&
-      (byId.get(id).kind === 'sight' || byId.get(id).kind === 'experience' || (byId.get(id).coords && byId.get(id).area !== 'food' && byId.get(id).kind !== 'hotel')));
-    const matches = plannedSights.length === day.defaults.length && day.defaults.every(id =>
-      plan.days[day.id]?.[id]?.active && plan.days[day.id][id].slot === (day.defaultSlots?.[id] || byId.get(id).slot));
+    const matches = dayMatches(day);
     apply.disabled = matches;
     if (matches) apply.textContent = '已按这版建议安排';
     const list = element('ol', 'route-timeline');
@@ -446,6 +461,11 @@
     select('#day-title').textContent = day.title;
     select('#day-context').textContent = day.context;
     renderRouteGuide(day);
+    const confirmed = select('#apply-confirmed-trip');
+    if (confirmed) {
+      confirmed.disabled = dates.every(dayMatches);
+      confirmed.textContent = confirmed.disabled ? '已采用确定的三天行程' : '采用已确定的三天行程';
+    }
     document.querySelectorAll('[data-plan-day]').forEach(node => {
       node.setAttribute('aria-pressed', String(node.dataset.planDay === day.id));
     });
@@ -651,8 +671,9 @@
   select('#place-photo-next').addEventListener('click', () => changePlacePhoto(1));
   select('#place-zoom-prev').addEventListener('click', () => changePlacePhoto(-1));
   select('#place-zoom-next').addEventListener('click', () => changePlacePhoto(1));
-  select('#place-photo-open').addEventListener('click', () => select('#place-zoom-dialog').showModal());
+  select('#place-photo-open').addEventListener('click', () => { zoomCamera = false; select('#place-zoom-dialog').showModal(); });
   select('#place-zoom-close').addEventListener('click', () => select('#place-zoom-dialog').close());
+  select('#place-zoom-dialog').addEventListener('close', () => { zoomCamera = false; });
   for (const viewer of [select('#place-photo-viewer'), select('#place-zoom-dialog')]) {
     viewer.addEventListener('keydown', event => {
       if (!['ArrowLeft','ArrowRight'].includes(event.key)) return;
@@ -696,6 +717,30 @@
   select('#day-recenter').addEventListener('click', renderDay);
   select('#explore-recenter').addEventListener('click', renderExplore);
   select('#shoot-prev').addEventListener('click', () => changeCameraPhoto(-1));
+  document.querySelectorAll('[data-shoot-mode]').forEach(node => node.addEventListener('click', () => {
+    cameraMode = node.dataset.shootMode;
+    cameraKey = undefined;
+    renderCamera();
+  }));
+  select('#apply-confirmed-trip')?.addEventListener('click', () => {
+    dates.forEach(adoptDay);
+    plan.day = '05';
+    persist(); renderDay();
+    select('#confirmed-trip-feedback').textContent = '三天路线已更新，餐饮与住宿候选已保留。共享状态见页面的同步提示。';
+  });
+  select('#shoot-photo-open')?.addEventListener('click', () => {
+    if (cameraSwipe) return;
+    const photo = cameraPhotos[cameraIndex];
+    if (!photo) return;
+    zoomCamera = true;
+    select('#place-zoom-title').textContent = activeStop().name + ' · ' + photo.caption;
+    select('#place-zoom-image').src = photo.src;
+    select('#place-zoom-image').alt = photo.caption;
+    select('#place-zoom-count').textContent = '拍照参考 · 完整照片';
+    select('#place-zoom-prev').hidden = true;
+    select('#place-zoom-next').hidden = true;
+    select('#place-zoom-dialog').showModal();
+  });
   select('#shoot-next').addEventListener('click', () => changeCameraPhoto(1));
   select('#shoot-clear').addEventListener('click', () => {
     delete plan.position[plan.day];
@@ -717,7 +762,11 @@
     const dx = end.clientX - swipeStart.clientX;
     const dy = end.clientY - swipeStart.clientY;
     swipeStart = undefined;
-    if (Math.abs(dx) >= 42 && Math.abs(dx) > Math.abs(dy)) changeCameraPhoto(dx < 0 ? 1 : -1);
+    if (Math.abs(dx) >= 42 && Math.abs(dx) > Math.abs(dy)) {
+      cameraSwipe = true;
+      changeCameraPhoto(dx < 0 ? 1 : -1);
+      setTimeout(() => { cameraSwipe = false; }, 400);
+    }
   }, { passive: true });
   shootImage.addEventListener('touchcancel', () => { swipeStart = undefined; });
   const tabObserver = new MutationObserver(() => { renderDay(); renderExplore(); });
