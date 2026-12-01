@@ -359,3 +359,21 @@ button:disabled{opacity:.65;cursor:default}.plan-button.primary:disabled{backgro
 @media(max-width:820px){.hero{gap:24px}.hero-media img{height:270px}.hero h1{font-size:56px}.route-layout{gap:18px}.trip-strip{gap:14px}.flight-grid,.pier-grid{gap:16px}.flight-times b{font-size:28px}}
 @media(max-width:560px){.hero{grid-template-columns:1fr;gap:20px;padding:25px 0 20px}.hero-copy{padding-left:16px}.hero h1{font-size:57px;margin:12px 0 14px}.hero .hero-flight{font-size:12px;line-height:1.8;max-width:26em}.hero-media img{height:150px}.city-mark{right:2px;top:5px;width:37px;height:41px;font-size:24px}.tabs button{font-size:15px;min-height:64px}.tabs small{font-size:10px}.panel{padding-top:20px}.travel-update{padding:18px}.travel-update h2{font-size:25px}.trip-strip{grid-template-columns:1fr;gap:12px}.trip-strip p{display:grid;grid-template-columns:78px 1fr;gap:8px;padding-left:12px}.trip-strip span{margin:0;font-size:13px}.trip-strip b{font-size:13px}.confirmed-update>p.note{font-size:12px}.confirmed-update>.plan-button{width:100%}.planner .day,.shoot-panel{padding:18px}.day h3{font-size:21px}.city-map{height:300px}.flight-grid,.pier-grid{grid-template-columns:1fr}.flight-card{padding:18px}.flight-times{margin:20px 0}.flight-times b{font-size:34px}.shoot-address{grid-template-columns:1fr;gap:3px}.shoot-address dd{margin:0 0 10px}.shoot-method{font-size:14px}.shoot-modes button{flex:1;min-width:0}.shoot-meta{align-items:flex-start}.shoot-frame img{max-height:70dvh}.shoot-credit a{overflow-wrap:anywhere}.route-timeline li{padding-left:18px}.flight-times span{font-size:11px}.place-photo-open img{max-height:75dvh}.map-caption{flex-wrap:wrap;justify-content:space-between}.map-caption button{font-size:12px}}
 @media(max-width:360px){.hero h1{font-size:50px}.trip-strip p{grid-template-columns:68px 1fr}.tabs small{font-size:9px}.flight-times b{font-size:30px}.schedule-actions{gap:6px}.schedule-position{padding-inline:8px}.shoot-panel,.planner .day{padding:14px}}
+
+/* Meal recommendations follow the same dates and routes as the plan. */
+#meal-suggestions{border:0;padding:0;margin:24px 0}
+#meal-suggestions>h4{font-size:17px;margin:0 0 8px}
+.meal-route-group{padding:18px 0;border-top:1px solid var(--line)}
+.meal-route-time{font-size:12px;color:var(--orange);font-weight:650}
+.meal-route-group h5{font-size:16px;line-height:1.5;margin:5px 0 8px}
+.meal-route-group>.note{margin:0 0 12px;font-size:13px;line-height:1.8}
+.meal-route-option{padding:12px 14px;border-left:2px solid var(--river);background:#f4f3ed;margin:10px 0 0;min-width:0}
+.meal-place-open{display:block;min-height:44px;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;padding:4px 0 9px;width:100%;font-family:inherit;font-size:14px;font-weight:650;line-height:1.6;color:var(--river);cursor:pointer;overflow-wrap:anywhere}
+.meal-dish{display:block;font-size:14px;font-weight:600;line-height:1.75;margin-top:10px}
+.meal-route-option p{font-size:13px;line-height:1.85;margin:6px 0 0}
+.meal-route-option .meal-caution{color:var(--muted);font-size:12px}
+@media(hover:hover){.meal-place-open:hover{color:var(--orange);text-decoration:underline;text-underline-offset:4px}}
+.route-meals{margin:14px 0 0;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--white);scroll-margin-top:90px}
+.route-meals>summary{min-height:48px;padding:10px 0;font-size:14px;font-weight:650;cursor:pointer}
+.route-meals>summary small{display:block;font-size:12px;font-weight:400;color:var(--muted);line-height:1.7;margin-top:3px}
+.route-meals .meal-route-group{border:0;padding:0 0 10px}.route-meals .meal-route-option{padding:10px 12px}

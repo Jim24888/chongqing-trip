@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const select = (s, root = document) => root.querySelector(s);
-  const { places, dates, areas, slots, rankings, meals } = JSON.parse(select('#planner-data').textContent);
+  const { places, dates, areas, slots, rankings, meals, mealGroups } = JSON.parse(select('#planner-data').textContent);
   const byId = new Map(places.map(place => [place.id, place]));
   const byDay = new Map(dates.map(day => [day.id, day]));
   const key = 'chongqing-daily-plans-v1';
@@ -88,6 +88,22 @@
   function renderMeals() {
     const container = select('#meal-suggestions');
     container.replaceChildren();
+    const groups = mealGroups?.[plan.day];
+    if (groups?.length) {
+      container.append(element('h4', '', '沿着路线吃点什么'), element('p', 'note', '推荐放在下方对应行程里。每段正餐挑一家，加餐按胃口跳过；点下方可直接跳到这一段。'));
+      const links = element('div', 'meal-options');
+      for (const [i,group] of groups.entries()) {
+        links.append(button(group.time, () => {
+          const target = select(`#meal-${plan.day}-${i}`);
+          if (!target) return;
+          target.open = true;
+          target.scrollIntoView({behavior:'instant',block:'start'});
+          select('summary',target).focus({preventScroll:true});
+        },'plan-button'));
+      }
+      container.append(links);
+      return;
+    }
     const choices = meals?.[plan.day] || [];
     if (!choices.length) return;
     container.append(element('h4', '', '顺路吃饭候选'));
@@ -99,6 +115,32 @@
       list.append(open);
     }
     container.append(list, element('p', 'note', '先看门店和评价，再在详情里加入当天。每顿挑一家即可。'));
+  }
+
+  function mealStop(group,day,index) {
+    const details = element('details','route-meals');
+    details.id = `meal-${day.id}-${index}`;
+    details.open = !!group.expanded;
+    const summary = element('summary','',group.title);
+    const names = group.options.map(item=>byId.get(item.id)?.name.split(' · ')[0]).filter(Boolean).join(' / ');
+    summary.append(element('small','',names));
+    const block = element('article','meal-route-group');
+    block.append(element('span','meal-route-time',group.time),element('p','note',group.note));
+    for (const item of group.options) {
+      const place = byId.get(item.id);
+      if (!place) continue;
+      const card = element('div','meal-route-option');
+      const open = button(place.name+' · 查看详情',()=>{
+        showPlace(place,open);
+        dateInput.value=day.id;
+        slotInput.value=group.slot;
+        updatePlaceButton();
+      },'meal-place-open');
+      card.append(open,element('strong','meal-dish',item.dish),element('p','',item.reason),element('p','meal-caution',item.caution));
+      block.append(card);
+    }
+    details.append(summary,block);
+    return details;
   }
 
   function renderVisit() {
@@ -450,6 +492,9 @@
     for (const stop of day.timeline) {
       const row = element('li');
       row.append(element('span', 'route-time', stop.time), element('strong', '', stop.title), element('p', '', stop.detail));
+      (mealGroups?.[day.id] || []).forEach((group,index)=>{
+        if(group.anchor===stop.title) row.append(mealStop(group,day,index));
+      });
       list.append(row);
     }
     host.append(intro,apply,list);
