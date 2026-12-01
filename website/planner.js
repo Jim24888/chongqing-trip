@@ -4,6 +4,8 @@
   const { places, dates, areas, slots, rankings, meals, mealGroups } = JSON.parse(select('#planner-data').textContent);
   const byId = new Map(places.map(place => [place.id, place]));
   const byDay = new Map(dates.map(day => [day.id, day]));
+  const routeIds = new Set(dates.flatMap(day => day.routeStops || []));
+  const referenceIds = new Set([...routeIds,...Object.values(mealGroups || {}).flatMap(groups=>groups.flatMap(group=>group.options.map(item=>item.id)))]);
   const key = 'chongqing-daily-plans-v1';
   const defaults = Object.fromEntries(dates.map(day => [day.id, Object.fromEntries(
     day.defaults.map(id => [id, { slot: day.defaultSlots?.[id] || byId.get(id).slot, active: true }])
@@ -56,33 +58,23 @@
     window.CQSync?.changed();
   }
   function entries(day = plan.day) {
-    return Object.entries(plan.days[day] || {}).filter(([id, item]) => byId.has(id) && slots[item.slot]);
+    const route = byDay.get(day);
+    return (route.routeStops || []).filter(id => byId.has(id)).map(id => [id, {
+      slot: route.routeSlots[id], active: true
+    }]);
   }
   function activeStop() {
     const id = plan.position[plan.day];
-    return plan.days[plan.day]?.[id]?.active ? byId.get(id) : undefined;
+    return entries().some(([stop]) => stop === id) ? byId.get(id) : undefined;
   }
   function mapLink(query) {
     return `https://uri.amap.com/search?keyword=${encodeURIComponent(query)}&city=${encodeURIComponent('重庆')}&callnative=0`;
   }
 
   function renderStay() {
-    const hotel = byId.get(plan.stay);
     const summary = select('#stay-choice');
     summary.replaceChildren();
-    if (hotel?.kind !== 'hotel') {
-      summary.append(element('strong', '', '住观音桥步行街汉庭酒店附近'), element('p', 'note', '12月5—7日两晚。已确认片区；实际住处名称和入口尚未提供，汉庭仅作附近地标。以下候选不代表实际预订。'));
-      return;
-    }
-    summary.append(element('strong', '', hotel.name), element('p', 'note',
-      '12月5日入住—7日退房 · 两晚候选 · ' + hotel.address));
-    const details = button('查看住宿详情', () => showPlace(hotel, details), 'plan-button');
-    const clear = button('取消住宿候选', () => {
-      delete plan.stay;
-      persist();
-      renderStay();
-    }, 'schedule-open');
-    summary.append(details, clear);
+    summary.append(element('strong', '', '住观音桥步行街汉庭酒店附近'), element('p', 'note', '12月5—7日两晚。实际住处入口尚未确认，汉庭仅作附近地标；此前收藏的其他酒店不替代这次住宿。'));
   }
 
   function renderMeals() {
@@ -90,7 +82,7 @@
     container.replaceChildren();
     const groups = mealGroups?.[plan.day];
     if (groups?.length) {
-      container.append(element('h4', '', '沿着路线吃点什么'), element('p', 'note', '推荐放在下方对应行程里。每段正餐挑一家，加餐按胃口跳过；点下方可直接跳到这一段。'));
+      container.append(element('h4', '', '沿着路线吃点什么'), element('p', 'note', '美食资料放在对应行程节点，按胃口选一家即可。查看餐厅不会改变每天的固定地点。'));
       const links = element('div', 'meal-options');
       for (const [i,group] of groups.entries()) {
         links.append(button(group.time, () => {
@@ -260,8 +252,9 @@
     else select('#shoot-image').removeAttribute('src');
   }
   function selectStop(id) {
-    if (!plan.days[plan.day]?.[id]?.active) return;
+    if (!entries().some(([stop]) => stop === id)) return;
     plan.position[plan.day] = id;
+    document.querySelectorAll('input[data-route-stop]').forEach(node => { node.checked = node.dataset.routeStop === id; });
     for (const control of document.querySelectorAll('[data-current-stop]')) {
       const selected = control.dataset.currentStop === id;
       control.setAttribute('aria-pressed', String(selected));
@@ -276,19 +269,7 @@
     camera.scrollIntoView({ behavior: 'instant', block: 'start' });
     select('#shoot-title').focus({ preventScroll: true });
   }
-  function changePlan(day, id, slot, active) {
-    const items = plan.days[day] ??= {};
-    const prev = items[id];
-    if (prev?.active === active && prev.slot === slot) return false;
-    items[id] = { slot, active };
-    if (!active && plan.position[day] === id) delete plan.position[day];
-    plan.history.unshift({ day, id, active, slot, moved: !!prev?.active && active, at: Date.now() });
-    plan.history = plan.history.slice(0, 30);
-    renderDay();
-    if (catalogFilter === 'saved') renderCatalog();
-    persist();
-    return true;
-  }
+  function changePlan() { return false; }
 
   function initMap(node) {
     if (!window.L) return null;
@@ -407,7 +388,7 @@
       }
       const photo = place.photos[0];
       const selectedClass = here === place.id ? ' map-current' : '';
-      let icon = L.divIcon({ className: 'city-pin' + selectedClass, html: String(i + 1), iconSize: [28, 28], iconAnchor: [14, 14] });
+      let icon = L.divIcon({ className: 'city-pin' + selectedClass, html: String(place.routeNumber || i + 1), iconSize: [28, 28], iconAnchor: [14, 14] });
       if (zoom >= previewZoom && photo) {
         const preview = element('div', 'pin-preview');
         const image = element('img');
@@ -429,7 +410,7 @@
   function plot(instance, placesToPlot, indexNode) {
     indexNode.replaceChildren();
     placesToPlot.forEach((place, i) => {
-      const indexButton = button(`${i + 1} · ${place.name}`, () => showPlace(place, indexButton));
+      const indexButton = button(`${place.routeNumber || i + 1} · ${place.name}`, () => showPlace(place, indexButton));
       indexNode.append(indexButton);
     });
     if (!instance) return;
@@ -450,44 +431,12 @@
   function isSight(place) {
     return place && (place.kind === 'sight' || place.kind === 'experience' || (place.coords && place.area !== 'food' && place.kind !== 'hotel'));
   }
-  function adoptDay(day) {
-    const wanted = new Set(day.defaults);
-    const items = plan.days[day.id] ||= {};
-    const at = Date.now();
-    for (const [id,item] of Object.entries(items)) {
-      if (isSight(byId.get(id)) && item.active && !wanted.has(id)) {
-        item.active = false;
-        plan.history.unshift({day:day.id,id,active:false,slot:item.slot,at});
-      }
-    }
-    for (const id of wanted) {
-      const slot = day.defaultSlots?.[id] || byId.get(id).slot;
-      items[id] = {slot,active:true};
-      plan.history.unshift({day:day.id,id,active:true,slot,at});
-    }
-    if (plan.position[day.id] && !items[plan.position[day.id]]?.active) delete plan.position[day.id];
-    plan.history = plan.history.slice(0,30);
-  }
-  function dayMatches(day) {
-    const activeSights = entries(day.id).filter(([id,item]) => item.active && isSight(byId.get(id)));
-    const suggestedSights = day.defaults.filter(id => isSight(byId.get(id)));
-    return activeSights.length === suggestedSights.length && day.defaults.every(id =>
-      plan.days[day.id]?.[id]?.active && plan.days[day.id][id].slot === (day.defaultSlots?.[id] || byId.get(id).slot));
-  }
   function renderRouteGuide(day) {
     const host = select('#day-route-guide');
     if (!host) return;
     host.replaceChildren();
     if (!day.timeline?.length) return;
-    const intro = element('p', 'note', '12月1日确定路线。分段时间为建议；采用时更新当天景点并加入指定午餐，保留额外餐饮和住宿候选。');
-    const apply = button('采用这天建议', () => {
-      adoptDay(day);
-      persist(); renderDay();
-      select('#day-title').focus({preventScroll:true});
-    }, 'plan-button');
-    const matches = dayMatches(day);
-    apply.disabled = matches;
-    if (matches) apply.textContent = '已按这版建议安排';
+    const intro = element('p', 'note', '已确定路线直接生效，地点与地图一致。分段时间为建议；下方美食是沿途资料，不会从推荐页增加景点。');
     const list = element('ol', 'route-timeline');
     for (const stop of day.timeline) {
       const row = element('li');
@@ -497,7 +446,7 @@
       });
       list.append(row);
     }
-    host.append(intro,apply,list);
+    host.append(intro,list);
   }
 
   function renderDay() {
@@ -506,19 +455,19 @@
     select('#day-title').textContent = day.title;
     select('#day-context').textContent = day.context;
     renderRouteGuide(day);
-    const confirmed = select('#apply-confirmed-trip');
-    if (confirmed) {
-      confirmed.disabled = dates.every(dayMatches);
-      confirmed.textContent = confirmed.disabled ? '已采用确定的三天行程' : '采用已确定的三天行程';
-    }
     document.querySelectorAll('[data-plan-day]').forEach(node => {
       node.setAttribute('aria-pressed', String(node.dataset.planDay === day.id));
     });
     const rows = entries();
     const active = rows.filter(([, item]) => item.active);
-    const sights = Object.keys(slots).flatMap(slot => active.filter(([id, item]) =>
-      item.slot === slot && byId.get(id).coords).map(([id]) => byId.get(id)));
-    select('#day-count').textContent = `已勾选 ${active.length} 项 · 地图 ${sights.length} 个景点`;
+    const sights = active.map(([id],index) => ({...byId.get(id),routeNumber:index+1})).filter(place=>place.coords);
+    select('#day-count').textContent = `当天确定 ${active.length} 个地点 · 已标 ${sights.length} 处`;
+    const pending = select('#day-map-pending');
+    if (pending) {
+      const missing = active.map(([id])=>byId.get(id)).filter(place=>!place.coords);
+      pending.textContent = missing.length ? '位置待核：'+missing.map(place=>place.name).join('、')+'。保留在当天地点中，确认前不代用附近坐标。' : '';
+      pending.hidden = !missing.length;
+    }
     select('#day-empty').hidden = !!sights.length;
     if (!select('#panel-trip').hidden) tripMap ??= initMap(tripMapNode);
     plot(tripMap, sights, select('#day-index'));
@@ -534,12 +483,15 @@
         const place = byId.get(id);
         const row = element('div', 'schedule-row');
         const input = element('input');
-        input.type = 'checkbox';
+        input.type = 'radio';
+        input.name = `route-position-${day.id}`;
+        input.dataset.routeStop = id;
         input.id = `plan-${day.id}-${id}`;
-        input.checked = item.active;
+        input.checked = stop?.id === id;
+        input.setAttribute('aria-label', `将当前位置设为${place.name}`);
         input.addEventListener('change', () => {
           const target = input.id;
-          changePlan(day.id, id, slot, input.checked);
+          selectStop(id);
           document.getElementById(target)?.focus({ preventScroll: true });
         });
         const title = element('label', '', place.name);
@@ -564,7 +516,7 @@
       }
       if (group.children.length > 1) schedule.append(group);
     }
-    if (!schedule.children.length) schedule.append(element('p', 'note', '当天还没有安排，可以从推荐页加入。'));
+    if (!schedule.children.length) schedule.append(element('p', 'note', '当天已确定地点见上方时间线。'));
 
     const history = select('#plan-history-list');
     history.replaceChildren();
@@ -583,7 +535,7 @@
   function renderExplore() {
     if (select('#panel-discover').hidden) return;
     discoverMap ??= initMap(discoverMapNode);
-    const sights = places.filter(place => place.coords && (area === 'all' || place.area === area));
+    const sights = places.filter(place => routeIds.has(place.id) && place.coords && (area === 'all' || place.area === area));
     select('#explore-count').textContent = `${sights.length} 个景点`;
     document.querySelectorAll('[data-plan-area]').forEach(node => {
       node.setAttribute('aria-pressed', String(node.dataset.planArea === area));
@@ -597,7 +549,7 @@
     });
     const list = select('#rank-list');
     list.replaceChildren();
-    rankings[rank].forEach(([id, reason], i) => {
+    rankings[rank].filter(([id])=>referenceIds.has(id)).forEach(([id, reason], i) => {
       const place = byId.get(id);
       const item = element('li');
       const open = button('', () => showPlace(place, open), 'rank-entry');
@@ -620,11 +572,11 @@
     const catalog = select('#full-catalog');
     if (!catalog) return;
     const activeIds = new Set(dates.flatMap(day => entries(day.id).filter(([, item]) => item.active).map(([id]) => id)));
-    const visible = places.filter(place => catalogFilter === 'all' ||
+    const visible = places.filter(place => referenceIds.has(place.id) && (catalogFilter === 'all' ||
       (catalogFilter === 'walk' && (place.coords || place.kind === 'sight' || place.kind === 'experience')) ||
       (catalogFilter === 'food' && !place.coords && place.area === 'food') ||
       (catalogFilter === 'hotel' && place.kind === 'hotel') ||
-      (catalogFilter === 'saved' && activeIds.has(place.id)));
+      (catalogFilter === 'saved' && activeIds.has(place.id))));
     catalog.replaceChildren();
     for (const [id, label] of [...Object.entries(areas), ['food', '餐厅与小吃'], ['hotel', '新增两晚住宿候选']]) {
       const list = visible.filter(place => place.area === id);
@@ -677,8 +629,8 @@
     links.append(link('高德地图搜地点 ↗', mapLink(destination)));
     dateInput.value = plan.day;
     slotInput.value = plan.days[plan.day]?.[place.id]?.slot || place.slot;
-    select('#place-plan-fields').hidden = place.kind === 'hotel';
-    select('#place-stay-save').hidden = place.kind !== 'hotel';
+    select('#place-plan-fields').hidden = true;
+    select('#place-stay-save').hidden = true;
     select('#place-stay-save').textContent = plan.stay === place.id ? '取消这家住宿候选' : '选为12月5—7日两晚住宿候选';
     if (place.kind !== 'hotel') updatePlaceButton();
     renderVisit();
@@ -749,7 +701,7 @@
     dateInput.add(new Option(`${day.label} · ${day.weekday}`, day.id));
   }
   Object.entries(slots).forEach(([id, name]) => slotInput.add(new Option(name, id)));
-  for (const [id, name] of [['all', '全城'], ...Object.entries(areas)]) {
+  for (const [id, name] of [['all', '全行程'], ...Object.entries(areas).filter(([id])=>places.some(place=>routeIds.has(place.id)&&place.area===id))]) {
     const areaButton = button(name, () => { area = id; renderExplore(); });
     areaButton.dataset.planArea = id;
     select('#map-areas').append(areaButton);
